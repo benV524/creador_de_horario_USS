@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "src/components/GuardarDialogo.jsx"
+        ],
+        "createdAt": "2026-12-21T01:36:29.074Z",
+        "reason": "Mismo patron de aviso (borde izquierdo + fondo suave) que usan los avisos de tope existentes en ScheduleView y AutoBuilder; se mantiene por consistencia"
+      }
+    ]
+  }
+}
