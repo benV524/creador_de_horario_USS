@@ -64,6 +64,11 @@ const ALIAS_COLUMNAS = {
   APELLIDODOCENTE: 'APELLIDO',
   APELLIDOSPROFESOR: 'APELLIDO',
   SALA: 'SALA',
+  NCURSO: 'CURSO',
+  NUMCURSO: 'CURSO',
+  NROCURSO: 'CURSO',
+  NUMEROCURSO: 'CURSO',
+  CURSO: 'CURSO',
 }
 
 function claveEncabezado(h) {
@@ -94,7 +99,7 @@ function normalizarFila(row) {
 // Firma estable de una fila cruda, para deduplicar filas idénticas.
 function firmaFila(row) {
   return [
-    'NRC', 'TIPO', 'SECCION', 'COMPONENTE', 'NOMBRE', 'LIGA', 'CONECTOR',
+    'NRC', 'TIPO', 'CURSO', 'SECCION', 'COMPONENTE', 'NOMBRE', 'LIGA', 'CONECTOR',
     'HR_INICIO', 'HR_FIN', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO',
     'NOMBRE_', 'APELLIDO',
   ].map((c) => String(row[c] ?? '').trim()).join('|')
@@ -143,6 +148,7 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
       cursosPorNrc.set(nrc, {
         nrc,
         tipo: String(row.TIPO ?? '').trim(),
+        numCurso: String(row.CURSO ?? '').trim(),
         seccion: String(row.SECCION ?? '').trim(),
         componente: String(row.COMPONENTE ?? '').trim(),
         nombre: String(row.NOMBRE ?? '').trim(),
@@ -239,6 +245,13 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
     return resto
   })
 
+  // El formato nuevo de la USS no trae LIGA ni CONECTOR: en ese caso la liga se deduce.
+  const tieneLigas = rawRows.some((r) => 'LIGA' in r || 'CONECTOR' in r)
+  if (!tieneLigas) {
+    inferirLigas(cursos)
+    return { cursos, warnings, franjas, hoja: sheetName }
+  }
+
   // 3. Resolver conexiones TEO<->LAB/TAL vía LIGA/CONECTOR.
   //    Se agrupa por NOMBRE + TIPO: los códigos de liga ("T1", "L1") se repiten entre las
   //    variantes de un mismo ramo dictadas por departamentos distintos (p.ej. ECUACIONES
@@ -265,6 +278,39 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
   }
 
   return { cursos, warnings, franjas, hoja: sheetName }
+}
+
+const ORDEN_PRINCIPAL = ['TEO', 'TAL', 'LAB']
+
+/**
+ * Sin columnas de liga, las secciones de un mismo ramo se agrupan por materia y N° de curso
+ * (p.ej. DCEX 0006 FISICA). La sección principal (TEO, si hay) queda ligada a todas las
+ * secciones de los demás componentes del grupo, y cada una de esas a todas las principales.
+ * Así, al agregar la teoría se suma el laboratorio o taller que no tope.
+ */
+function inferirLigas(cursos) {
+  const grupos = new Map()
+  for (const c of cursos) {
+    c.conectados = []
+    const clave = `${c.tipo}|${c.numCurso || c.nombre}|${c.nombre}`
+    if (!grupos.has(clave)) grupos.set(clave, [])
+    grupos.get(clave).push(c)
+  }
+  for (const grupo of grupos.values()) {
+    const componentes = new Set(grupo.map((c) => c.componente))
+    if (componentes.size < 2) continue
+    const principal = ORDEN_PRINCIPAL.find((comp) => componentes.has(comp)) ?? grupo[0].componente
+    const anclas = grupo.filter((c) => c.componente === principal)
+    const resto = grupo.filter((c) => c.componente !== principal)
+    for (const a of anclas) {
+      a.conectados = resto.map((o) => o.nrc)
+      a.ligaInferida = true
+    }
+    for (const o of resto) {
+      o.conectados = anclas.map((a) => a.nrc)
+      o.ligaInferida = true
+    }
+  }
 }
 
 export function formatearErrorParseo(err) {

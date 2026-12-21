@@ -13,7 +13,7 @@ import { exportarPNG, exportarPDF } from '../lib/exportar'
 export default function ScheduleView({
   cursos, franjas, paquetes, onQuitar, onVerDetalle, onIrABuscar, onCambiarPaquete, onNotificar,
   horarioActivo, hayCambiosSinGuardar, onGuardarNuevo, onActualizarActivo, onNuevoHorario,
-  topesAceptados, onCambiarTopes, onIrAGuardados, cantidadGuardados = 0,
+  topesAceptados, onCambiarTopes, onIrAGuardados, cantidadGuardados = 0, onCrearRamo,
 }) {
   const [exportando, setExportando] = useState(false)
   const [claveActiva, setClaveActiva] = useState(null)
@@ -94,6 +94,13 @@ export default function ScheduleView({
             className="rounded-full bg-azul px-4 py-2 text-[14px] font-medium text-white transition-colors hover:bg-azul-fuerte"
           >
             Buscar ramos
+          </button>
+          <button
+            type="button"
+            onClick={onCrearRamo}
+            className="rounded-full border border-linea px-4 py-2 text-[14px] font-medium text-tinta transition-colors hover:border-azul-borde hover:bg-azul-suave hover:text-azul"
+          >
+            Crear ramo
           </button>
         </div>
       </div>
@@ -182,15 +189,23 @@ export default function ScheduleView({
 
       <aside className="space-y-4">
         <section className="rounded-2xl border border-linea bg-hoja tarjeta">
-          <div className="flex items-center justify-between gap-2 border-b border-linea px-3 py-2.5">
-            <h2 className="rotulo">Ramos ({paquetes.length})</h2>
-            <div className="flex items-center gap-2 text-[13px] font-medium">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-linea px-3 py-2.5">
+            <h2 className="rotulo whitespace-nowrap">Ramos ({paquetes.length})</h2>
+            <div className="flex items-center gap-2 whitespace-nowrap text-[13px] font-medium">
               <button
                 type="button"
                 onClick={onIrABuscar}
                 className="text-azul hover:underline"
               >
                 Agregar
+              </button>
+              <span className="text-linea">·</span>
+              <button
+                type="button"
+                onClick={onCrearRamo}
+                className="text-azul hover:underline"
+              >
+                Crear ramo
               </button>
               <span className="text-linea">·</span>
               <button

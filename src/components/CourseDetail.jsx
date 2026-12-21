@@ -1,5 +1,5 @@
 export default function CourseDetail({
-  curso, cursosPorNrc, paquetes, onAgregar, onAgregarIndependiente, onQuitarRamo, onCerrar, onVerDetalle,
+  curso, cursosPorNrc, paquetes, onAgregar, onAgregarIndependiente, onQuitarRamo, onCerrar, onVerDetalle, onEditar,
 }) {
   if (!curso) return null
 
@@ -24,8 +24,10 @@ export default function CourseDetail({
             <p className="mt-0.5 text-[13px] text-apagado">
               Sección <span className="tabular">{curso.seccion}</span> · {curso.componente} · {curso.tipo}
               {curso.esInformatica && (
-                <span className="rotulo ml-1.5 text-[10px] text-azul">informática</span>
+                <span className="rotulo ml-1.5 text-[10px] text-azul">carrera</span>
               )}
+              {curso.propio && <span className="rotulo ml-1.5 text-[10px] text-azul">propio</span>}
+              {curso.editado && <span className="rotulo ml-1.5 text-[10px] text-tolerado">editado</span>}
             </p>
           </div>
           <button
@@ -39,7 +41,18 @@ export default function CourseDetail({
 
         <div className="space-y-4 px-4 py-3">
           <div>
-            <p className="rotulo">Cuándo</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="rotulo">Cuándo</p>
+              {onEditar && (
+                <button
+                  type="button"
+                  onClick={() => onEditar(curso.nrc)}
+                  className="text-[13px] font-medium text-azul hover:underline"
+                >
+                  {curso.propio ? 'Editar ramo' : 'Editar horario'}
+                </button>
+              )}
+            </div>
             <ul className="mt-1 space-y-0.5">
               {curso.bloques.length === 0 && (
                 <li className="text-[14px] text-tenue">Sin horario definido.</li>
@@ -60,7 +73,7 @@ export default function CourseDetail({
 
           <div>
             <p className="rotulo">Secciones ligadas</p>
-            {(!curso.liga && !curso.conector) && (
+            {(!curso.liga && !curso.conector && curso.conectados.length === 0) && (
               <p className="mt-1 text-[14px] text-apagado">Esta sección se toma sola.</p>
             )}
             {(curso.liga || curso.conector) && curso.conectados.length === 0 && (
@@ -73,7 +86,10 @@ export default function CourseDetail({
             {curso.conectados.length > 0 && (
               <>
                 <p className="mt-1 mb-1.5 text-[13px] text-apagado">
-                  Al agregar esta sección se suma automáticamente una de estas:
+                  Al agregar esta sección se suma automáticamente una de estas
+                  {curso.ligaInferida
+                    ? ' (la que no te tope). El Excel no indica la liga exacta, así que se agruparon por N° de curso:'
+                    : ':'}
                 </p>
                 <ul className="divide-y divide-linea-suave border-y border-linea-suave">
                   {curso.conectados.map((nrc) => {

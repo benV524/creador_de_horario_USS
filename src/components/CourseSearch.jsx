@@ -22,7 +22,7 @@ function Bloques({ bloques }) {
 }
 
 export default function CourseSearch({
-  cursos, ramosSeleccionados, paquetes, onAgregar, onAgregarIndependiente, onQuitarRamo, onVerDetalle,
+  cursos, ramosSeleccionados, paquetes, onAgregar, onAgregarIndependiente, onQuitarRamo, onVerDetalle, onCrearRamo,
 }) {
   const [q, setQ] = useState('')
   const [componente, setComponente] = useState('')
@@ -134,6 +134,15 @@ export default function CourseSearch({
               <span className="tabular font-medium text-tinta">{grupos.length}</span> ramos ·{' '}
               <span className="tabular">{totalSecciones}</span> secciones
             </p>
+            {onCrearRamo && (
+              <button
+                type="button"
+                onClick={onCrearRamo}
+                className="rounded-full border border-linea px-3 py-2 text-[13px] font-medium text-azul transition-colors hover:border-azul-borde hover:bg-azul-suave"
+              >
+                Crear ramo
+              </button>
+            )}
             {hayFiltros && (
               <button
                 type="button"

@@ -7,6 +7,7 @@ import AutoBuilder from './components/AutoBuilder'
 import SavedSchedules from './components/SavedSchedules'
 import Avisos from './components/Avisos'
 import Icono from './components/Icono'
+import EditorRamo from './components/EditorRamo'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import {
   mejorPaqueteParaSeccion,
@@ -20,6 +21,13 @@ import {
   serializarPaquetes,
   rehidratar,
 } from './lib/almacenamiento'
+import {
+  leerPersonalizados,
+  escribirPersonalizados,
+  aplicarPersonalizados,
+  extenderFranjas,
+  nuevoNrcPropio,
+} from './lib/personalizados'
 
 const VISTAS = [
   { id: 'horario', etiqueta: 'Mi horario' },
@@ -39,11 +47,35 @@ function App() {
   // Pares de ramos cuyo tope el usuario decidió mantener ("Dejarlo así"). Se guardan con el horario.
   const [topesAceptados, setTopesAceptados] = useState(() => new Set())
 
+  // Horarios editados y ramos propios, guardados en el navegador por encima del Excel.
+  const [personal, setPersonal] = useState(() => leerPersonalizados())
+  // null = cerrado; { nrc: null } = crear ramo nuevo; { nrc } = editar esa sección.
+  const [editor, setEditor] = useState(null)
+  const [pendienteAgregar, setPendienteAgregar] = useState(null)
+
+  const cursos = useMemo(
+    () => (datos ? aplicarPersonalizados(datos.cursos, personal) : []),
+    [datos, personal],
+  )
+  const franjas = useMemo(
+    () => (datos ? extenderFranjas(datos.franjas, cursos) : []),
+    [datos, cursos],
+  )
+
   const cursosPorNrc = useMemo(() => {
     const mapa = new Map()
-    for (const c of datos?.cursos ?? []) mapa.set(c.nrc, c)
+    for (const c of cursos) mapa.set(c.nrc, c)
     return mapa
-  }, [datos])
+  }, [cursos])
+
+  // Si cambia el horario de una sección, los paquetes del horario se reconstruyen con
+  // los datos nuevos (guardan copias de las secciones, no referencias vivas).
+  useEffect(() => {
+    setPaquetes((prev) => {
+      if (prev.length === 0) return prev
+      return rehidratar({ entradas: serializarPaquetes(prev) }, cursosPorNrc).paquetes
+    })
+  }, [cursosPorNrc])
 
   // Solo los paquetes normales ocupan el "cupo" de un ramo; los independientes no.
   const ramosSeleccionados = useMemo(
@@ -243,6 +275,63 @@ function App() {
 
   const cursoDetalle = nrcDetalle ? cursosPorNrc.get(nrcDetalle) : null
 
+  const guardarPersonal = useCallback((nuevo, mensaje) => {
+    if (!escribirPersonalizados(nuevo)) {
+      notificar('El navegador no permitió guardar el cambio. Si estás en modo incógnito, no se conserva.', 'aviso')
+    }
+    setPersonal(nuevo)
+    if (mensaje) notificar(mensaje)
+  }, [notificar])
+
+  const guardarEditor = useCallback((form) => {
+    const objetivo = editor?.nrc ? cursosPorNrc.get(editor.nrc) : null
+    if (!objetivo || objetivo.propio) {
+      const nrc = objetivo?.nrc ?? nuevoNrcPropio()
+      const creado = { nrc, ...form }
+      const creados = objetivo
+        ? personal.creados.map((c) => (c.nrc === nrc ? creado : c))
+        : [...personal.creados, creado]
+      guardarPersonal({ ...personal, creados }, objetivo ? `${form.nombre} actualizado.` : null)
+      if (!objetivo) setPendienteAgregar(nrc)
+    } else {
+      guardarPersonal(
+        { ...personal, ediciones: { ...personal.ediciones, [objetivo.nrc]: { bloques: form.bloques } } },
+        `Horario de ${objetivo.nombre} (${objetivo.componente} ${objetivo.seccion}) cambiado.`,
+      )
+    }
+    setEditor(null)
+  }, [editor, cursosPorNrc, personal, guardarPersonal])
+
+  const restaurarEditor = useCallback(() => {
+    const nrc = editor?.nrc
+    if (!nrc) return
+    const ediciones = { ...personal.ediciones }
+    delete ediciones[nrc]
+    guardarPersonal({ ...personal, ediciones }, 'Se restauró el horario del Excel.')
+    setEditor(null)
+  }, [editor, personal, guardarPersonal])
+
+  const eliminarEditor = useCallback(() => {
+    const nrc = editor?.nrc
+    if (!nrc) return
+    guardarPersonal(
+      { ...personal, creados: personal.creados.filter((c) => c.nrc !== nrc) },
+      'Ramo eliminado.',
+    )
+    setEditor(null)
+    setNrcDetalle(null)
+  }, [editor, personal, guardarPersonal])
+
+  // Un ramo recién creado se agrega al horario apenas existe en los datos.
+  useEffect(() => {
+    if (pendienteAgregar && cursosPorNrc.has(pendienteAgregar)) {
+      agregarSeccion(pendienteAgregar)
+      setPendienteAgregar(null)
+    }
+  }, [pendienteAgregar, cursosPorNrc, agregarSeccion])
+
+  const abrirCrearRamo = useCallback(() => setEditor({ nrc: null }), [])
+
   return (
     <div className="min-h-screen bg-fondo text-tinta">
       <Avisos avisos={avisos} />
@@ -263,7 +352,7 @@ function App() {
           {datos && (
             <div className="flex items-center gap-3 text-[14px]">
               <span className="hidden text-apagado md:inline">
-                <span className="tabular font-medium text-tinta">{datos.cursos.length}</span>{' '}
+                <span className="tabular font-medium text-tinta">{cursos.length}</span>{' '}
                 secciones · {datos.nombreArchivo}
               </span>
               <button
@@ -333,8 +422,8 @@ function App() {
 
             {vista === 'horario' && (
               <ScheduleView
-                cursos={datos.cursos}
-                franjas={datos.franjas}
+                cursos={cursos}
+                franjas={franjas}
                 paquetes={paquetes}
                 onQuitar={quitarPaquete}
                 onVerDetalle={setNrcDetalle}
@@ -349,25 +438,27 @@ function App() {
                 topesAceptados={topesAceptados}
                 onCambiarTopes={setTopesAceptados}
                 onIrAGuardados={() => setVista('guardados')}
+                onCrearRamo={abrirCrearRamo}
                 cantidadGuardados={horariosGuardados.length}
               />
             )}
 
             {vista === 'buscar' && (
               <CourseSearch
-                cursos={datos.cursos}
+                cursos={cursos}
                 ramosSeleccionados={ramosSeleccionados}
                 paquetes={paquetes}
                 onAgregar={agregarSeccion}
                 onAgregarIndependiente={agregarSeccionIndependiente}
                 onQuitarRamo={quitarPaquete}
                 onVerDetalle={setNrcDetalle}
+                onCrearRamo={abrirCrearRamo}
               />
             )}
 
             {vista === 'auto' && (
               <AutoBuilder
-                cursos={datos.cursos}
+                cursos={cursos}
                 ramosSeleccionados={ramosSeleccionados}
                 onAplicar={aplicarSolucion}
                 onNotificar={notificar}
@@ -378,7 +469,7 @@ function App() {
               <SavedSchedules
                 horarios={horariosGuardados}
                 cursosPorNrc={cursosPorNrc}
-                franjas={datos.franjas}
+                franjas={franjas}
                 activoId={horarioActivoId}
                 hayCambiosSinGuardar={hayCambiosSinGuardar}
                 onAbrir={abrirGuardado}
@@ -398,7 +489,19 @@ function App() {
               onQuitarRamo={quitarPaquete}
               onCerrar={() => setNrcDetalle(null)}
               onVerDetalle={setNrcDetalle}
+              onEditar={(nrc) => setEditor({ nrc })}
             />
+
+            {editor && (
+              <EditorRamo
+                key={editor.nrc ?? 'nuevo'}
+                curso={editor.nrc ? cursosPorNrc.get(editor.nrc) : null}
+                onGuardar={guardarEditor}
+                onRestaurar={restaurarEditor}
+                onEliminar={eliminarEditor}
+                onCerrar={() => setEditor(null)}
+              />
+            )}
           </>
         )}
       </main>
