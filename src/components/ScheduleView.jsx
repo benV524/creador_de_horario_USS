@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import ScheduleGrid from './ScheduleGrid'
+import GuardarDialogo from './GuardarDialogo'
 import AlternativasPanel from './AlternativasPanel'
 import { detectarChoques, colorParaClave, claveTope } from '../lib/horario'
 import {
@@ -12,11 +13,12 @@ import { exportarPNG, exportarPDF } from '../lib/exportar'
 export default function ScheduleView({
   cursos, franjas, paquetes, onQuitar, onVerDetalle, onIrABuscar, onCambiarPaquete, onNotificar,
   horarioActivo, hayCambiosSinGuardar, onGuardarNuevo, onActualizarActivo, onNuevoHorario,
+  topesAceptados, onCambiarTopes, onIrAGuardados, cantidadGuardados = 0,
 }) {
   const [exportando, setExportando] = useState(false)
   const [claveActiva, setClaveActiva] = useState(null)
-  const [topesAceptados, setTopesAceptados] = useState(() => new Set())
-  const [nombreNuevo, setNombreNuevo] = useState('')
+  // null = cerrado; 'nuevo' = guardar como horario nuevo; 'actualizar' = sobrescribir el abierto.
+  const [dialogo, setDialogo] = useState(null)
   const [confirmandoNuevo, setConfirmandoNuevo] = useState(false)
 
   const pedirNuevo = () => {
@@ -32,12 +34,10 @@ export default function ScheduleView({
   )
 
   const alternarTope = (clave) => {
-    setTopesAceptados((prev) => {
-      const copia = new Set(prev)
-      if (copia.has(clave)) copia.delete(clave)
-      else copia.add(clave)
-      return copia
-    })
+    const copia = new Set(topesAceptados)
+    if (copia.has(clave)) copia.delete(clave)
+    else copia.add(clave)
+    onCambiarTopes(copia)
   }
 
   const paquetesPorRamo = useMemo(() => construirPaquetesPorRamo(cursos), [cursos])
@@ -134,7 +134,7 @@ export default function ScheduleView({
                   <strong className="font-semibold">{c.etiqueta}</strong> se pisan{' '}
                   <span className="tabular">{[...new Set(c.bloques)].join(', ')}</span>.
                   {c.permitido
-                    ? ' Es un cruce entre informática y un ramo de servicio.'
+                    ? ' Es un cruce entre un ramo de carrera y uno de servicio, se puede dejar así.'
                     : ' Son del mismo tipo, así que este cruce no debería ocurrir.'}
                 </span>
                 <button
@@ -299,40 +299,28 @@ export default function ScheduleView({
               <div className="mb-2 rounded border border-azul-borde bg-azul-suave px-2.5 py-2">
                 <p className="truncate text-[13px] text-azul">
                   Abierto: <strong className="font-semibold">{horarioActivo.nombre}</strong>
+                  {!hayCambiosSinGuardar && <span className="ml-1 text-apagado">· guardado</span>}
                 </p>
                 <button
                   type="button"
-                  onClick={onActualizarActivo}
-                  className="mt-1.5 w-full rounded-full bg-azul px-2 py-1.5 text-[13px] font-medium text-white transition-colors hover:bg-azul-fuerte"
+                  onClick={() => setDialogo('actualizar')}
+                  className="mt-1.5 w-full rounded-full bg-azul px-2 py-2 text-[14px] font-medium text-white transition-colors hover:bg-azul-fuerte"
                 >
                   Guardar cambios
                 </button>
               </div>
             )}
-            <form
-              className="flex gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault()
-                const limpio = nombreNuevo.trim()
-                if (!limpio) return
-                onGuardarNuevo(limpio)
-                setNombreNuevo('')
-              }}
+            <button
+              type="button"
+              onClick={() => setDialogo('nuevo')}
+              className={`w-full rounded-full px-3 py-2 text-[14px] font-medium transition-colors ${
+                horarioActivo
+                  ? 'border border-linea text-tinta hover:border-azul-borde hover:bg-azul-suave hover:text-azul'
+                  : 'bg-azul text-white hover:bg-azul-fuerte'
+              }`}
             >
-              <input
-                value={nombreNuevo}
-                onChange={(e) => setNombreNuevo(e.target.value)}
-                placeholder={horarioActivo ? 'Guardar como copia…' : 'Nombre del horario…'}
-                className="min-w-0 flex-1 rounded-xl border border-linea bg-hoja px-2 py-1.5 text-[13px] placeholder:text-tenue focus:border-azul focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!nombreNuevo.trim()}
-                className="shrink-0 rounded-full border border-linea px-3 py-1.5 text-[13px] font-medium text-tinta transition-colors hover:border-azul-borde hover:bg-azul-suave hover:text-azul disabled:opacity-40 disabled:hover:border-linea disabled:hover:bg-transparent disabled:hover:text-tinta"
-              >
-                Guardar
-              </button>
-            </form>
+              {horarioActivo ? 'Guardar como copia' : 'Guardar horario'}
+            </button>
           </div>
         </section>
 
@@ -358,6 +346,23 @@ export default function ScheduleView({
           </div>
         </section>
       </aside>
+
+      {dialogo && (
+        <GuardarDialogo
+          modo={dialogo}
+          nombreActual={horarioActivo?.nombre ?? ''}
+          nombreSugerido={`Horario ${cantidadGuardados + 1}`}
+          cantidadRamos={paquetes.length}
+          topesPendientes={topesPendientes}
+          onConfirmar={(nombre) => {
+            // Guardar con topes pendientes equivale a aceptarlos: el usuario ya los vio en la ventana.
+            const topes = new Set([...topesAceptados, ...topesPendientes.map((c) => c.clave)])
+            return dialogo === 'actualizar' ? onActualizarActivo(topes) : onGuardarNuevo(nombre, topes)
+          }}
+          onVerGuardados={() => { setDialogo(null); onIrAGuardados?.() }}
+          onCerrar={() => setDialogo(null)}
+        />
+      )}
 
       {paqueteActivo && (
         <div className="xl:col-span-2 2xl:col-span-1">

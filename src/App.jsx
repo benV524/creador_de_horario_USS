@@ -36,6 +36,8 @@ function App() {
   const [avisos, setAvisos] = useState([])
   const [horariosGuardados, setHorariosGuardados] = useState(() => leerHorarios())
   const [horarioActivoId, setHorarioActivoId] = useState(null)
+  // Pares de ramos cuyo tope el usuario decidió mantener ("Dejarlo así"). Se guardan con el horario.
+  const [topesAceptados, setTopesAceptados] = useState(() => new Set())
 
   const cursosPorNrc = useMemo(() => {
     const mapa = new Map()
@@ -131,6 +133,7 @@ function App() {
   /** Vacía el horario para empezar de cero. Los guardados no se tocan. */
   const nuevoHorario = useCallback(() => {
     setPaquetes([])
+    setTopesAceptados(new Set())
     setHorarioActivoId(null)
     setVista('horario')
     notificar('Horario vacío listo para empezar de nuevo.')
@@ -152,7 +155,8 @@ function App() {
     if (paquetes.length === 0) return false
     if (!horarioActivo) return true
     return JSON.stringify(serializarPaquetes(paquetes)) !== JSON.stringify(horarioActivo.entradas)
-  }, [paquetes, horarioActivo])
+      || JSON.stringify([...topesAceptados].sort()) !== JSON.stringify(horarioActivo.topesAceptados ?? [])
+  }, [paquetes, horarioActivo, topesAceptados])
 
   /** Toda escritura pasa por aquí para mantener estado y localStorage en sincronía. */
   const persistir = useCallback((nuevaLista, mensajeExito) => {
@@ -166,33 +170,41 @@ function App() {
     return true
   }, [notificar])
 
-  const guardarNuevo = useCallback((nombre) => {
+  /** Devuelve true si quedó guardado, para que la vista pueda confirmarlo. */
+  const guardarNuevo = useCallback((nombre, topes = topesAceptados) => {
     if (paquetes.length === 0) {
       notificar('Tu horario está vacío: agrega ramos antes de guardarlo.', 'aviso')
-      return
+      return false
     }
-    const horario = crearHorario(nombre, paquetes)
-    if (persistir([horario, ...horariosGuardados], `Horario "${nombre}" guardado.`)) {
+    const horario = crearHorario(nombre, paquetes, topes)
+    if (persistir([horario, ...horariosGuardados], `Horario "${horario.nombre}" guardado.`)) {
+      setTopesAceptados(new Set(topes))
       setHorarioActivoId(horario.id)
+      return true
     }
-  }, [paquetes, horariosGuardados, persistir, notificar])
+    return false
+  }, [paquetes, horariosGuardados, persistir, notificar, topesAceptados])
 
-  const actualizarActivo = useCallback(() => {
-    if (!horarioActivo) return
+  const actualizarActivo = useCallback((topes = topesAceptados) => {
+    if (!horarioActivo) return false
     const actualizado = {
       ...horarioActivo,
       entradas: serializarPaquetes(paquetes),
+      topesAceptados: [...topes].sort(),
       actualizadoEn: Date.now(),
     }
-    persistir(
+    const ok = persistir(
       horariosGuardados.map((h) => (h.id === actualizado.id ? actualizado : h)),
       `Cambios guardados en "${actualizado.nombre}".`,
     )
-  }, [horarioActivo, paquetes, horariosGuardados, persistir])
+    if (ok) setTopesAceptados(new Set(topes))
+    return ok
+  }, [horarioActivo, paquetes, horariosGuardados, persistir, topesAceptados])
 
   const abrirGuardado = useCallback((guardado) => {
     const { paquetes: recuperados, faltantes } = rehidratar(guardado, cursosPorNrc)
     setPaquetes(recuperados)
+    setTopesAceptados(new Set(guardado.topesAceptados ?? []))
     setHorarioActivoId(guardado.id)
     setVista('horario')
     if (faltantes.length > 0) {
@@ -223,7 +235,10 @@ function App() {
 
   // Vaciar el horario a mano lo desliga del guardado, para no sobrescribirlo sin querer.
   useEffect(() => {
-    if (paquetes.length === 0) setHorarioActivoId(null)
+    if (paquetes.length === 0) {
+      setHorarioActivoId(null)
+      setTopesAceptados(new Set())
+    }
   }, [paquetes.length])
 
   const cursoDetalle = nrcDetalle ? cursosPorNrc.get(nrcDetalle) : null
@@ -331,6 +346,10 @@ function App() {
                 onGuardarNuevo={guardarNuevo}
                 onActualizarActivo={actualizarActivo}
                 onNuevoHorario={nuevoHorario}
+                topesAceptados={topesAceptados}
+                onCambiarTopes={setTopesAceptados}
+                onIrAGuardados={() => setVista('guardados')}
+                cantidadGuardados={horariosGuardados.length}
               />
             )}
 

@@ -54,7 +54,7 @@ export function serializarPaquetes(paquetes) {
   }))
 }
 
-export function crearHorario(nombre, paquetes) {
+export function crearHorario(nombre, paquetes, topesAceptados = []) {
   const ahora = Date.now()
   return {
     id: nuevoId(),
@@ -62,6 +62,7 @@ export function crearHorario(nombre, paquetes) {
     creadoEn: ahora,
     actualizadoEn: ahora,
     entradas: serializarPaquetes(paquetes),
+    topesAceptados: [...topesAceptados].sort(),
   }
 }
 
