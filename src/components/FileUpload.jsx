@@ -63,8 +63,8 @@ export default function FileUpload({ onCargado }) {
       <div className="mt-4 rounded-2xl border border-linea bg-hoja tarjeta px-4 py-3">
         <p className="rotulo">Columnas que necesita</p>
         <p className="tabular mt-1.5 text-[13px] leading-relaxed text-apagado">
-          NRC · TIPO · SECCION · COMPONENTE · NOMBRE · LIGA · CONECTOR · HR_INICIO ·
-          LUNES a SABADO · NOMBRE_ · APELLIDO
+          NRC · Materia · Sección · Componente · Asignatura · Hora inicio · Hora fin ·
+          Lu a Vi · Nombre y Apellidos docente (también acepta el formato con LIGA y CONECTOR)
         </p>
         <p className="mt-2 text-[13px] text-tenue">
           El archivo se lee en tu navegador y no se envía a ningún servidor.

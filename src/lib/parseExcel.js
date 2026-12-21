@@ -13,7 +13,8 @@ export const DIAS = [
 const DIA_POR_LETRA = Object.fromEntries(DIAS.map((d) => [d.letra, d]))
 
 function hrInicioAHHMM(hrInicioRaw) {
-  const digits = String(hrInicioRaw ?? '').trim().padStart(4, '0')
+  // Acepta "0930", "930" o "09:30".
+  const digits = String(hrInicioRaw ?? '').replace(/\D/g, '').padStart(4, '0').slice(-4)
   const h = digits.slice(0, 2)
   const m = digits.slice(2, 4)
   return `${h}:${m}`
@@ -30,11 +31,71 @@ export function minutosAHHMM(min) {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
+// Encabezados alternativos (formato "columnas" del portal USS) mapeados al formato clásico.
+// Las claves se comparan sin tildes, mayúsculas ni símbolos.
+const ALIAS_COLUMNAS = {
+  NRC: 'NRC',
+  MATERIA: 'TIPO',
+  TIPO: 'TIPO',
+  SECCION: 'SECCION',
+  COMPONENTE: 'COMPONENTE',
+  ASIGNATURA: 'NOMBRE',
+  NOMBRE: 'NOMBRE',
+  NOMBREASIGNATURA: 'NOMBRE',
+  LIGA: 'LIGA',
+  CONECTOR: 'CONECTOR',
+  HRINICIO: 'HR_INICIO',
+  HORAINICIO: 'HR_INICIO',
+  HRFIN: 'HR_FIN',
+  HORAFIN: 'HR_FIN',
+  HORATERMINO: 'HR_FIN',
+  LUNES: 'LUNES', LU: 'LUNES',
+  MARTES: 'MARTES', MA: 'MARTES',
+  MIERCOLES: 'MIERCOLES', MI: 'MIERCOLES',
+  JUEVES: 'JUEVES', JU: 'JUEVES',
+  VIERNES: 'VIERNES', VI: 'VIERNES',
+  SABADO: 'SABADO', SA: 'SABADO',
+  NOMBRE_: 'NOMBRE_',
+  NOMBREDOCENTE: 'NOMBRE_',
+  NOMBREPROFESOR: 'NOMBRE_',
+  APELLIDO: 'APELLIDO',
+  APELLIDOS: 'APELLIDO',
+  APELLIDOSDOCENTE: 'APELLIDO',
+  APELLIDODOCENTE: 'APELLIDO',
+  APELLIDOSPROFESOR: 'APELLIDO',
+  SALA: 'SALA',
+}
+
+function claveEncabezado(h) {
+  const base = String(h ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim()
+  // "NOMBRE_" del formato clásico (nombre del docente) se conserva tal cual.
+  if (base === 'NOMBRE_') return 'NOMBRE_'
+  return base.replace(/[^A-Z0-9]/g, '')
+}
+
+const VALORES_SIN_DOCENTE = new Set(['SIN DOCENTE', 'SIN DOCENTE/SIN DOCENTE', 'POR DEFINIR'])
+
+// Traduce una fila con cualquier variante de encabezados a las claves del formato clásico.
+function normalizarFila(row) {
+  const out = {}
+  for (const [k, v] of Object.entries(row)) {
+    const destino = ALIAS_COLUMNAS[claveEncabezado(k)]
+    if (!destino) continue
+    // Si dos columnas apuntan al mismo destino, gana la primera con valor.
+    if (out[destino] !== undefined && String(out[destino]).trim() !== '') continue
+    out[destino] = v
+  }
+  for (const c of ['NOMBRE_', 'APELLIDO']) {
+    if (VALORES_SIN_DOCENTE.has(String(out[c] ?? '').trim().toUpperCase())) out[c] = ''
+  }
+  return out
+}
+
 // Firma estable de una fila cruda, para deduplicar filas idénticas.
 function firmaFila(row) {
   return [
     'NRC', 'TIPO', 'SECCION', 'COMPONENTE', 'NOMBRE', 'LIGA', 'CONECTOR',
-    'HR_INICIO', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO',
+    'HR_INICIO', 'HR_FIN', 'LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO',
     'NOMBRE_', 'APELLIDO',
   ].map((c) => String(row[c] ?? '').trim()).join('|')
 }
@@ -49,11 +110,15 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
   const wb = XLSX.read(arrayBuffer, { type: 'array' })
   const sheetName = hoja && wb.SheetNames.includes(hoja) ? hoja : wb.SheetNames[0]
   const ws = wb.Sheets[sheetName]
-  const rawRows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false })
+  const rawRows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false }).map(normalizarFila)
 
   const warnings = []
   if (rawRows.length === 0) {
     warnings.push(`La hoja "${sheetName}" no tiene filas de datos.`)
+  }
+
+  if (rawRows.length > 0 && !rawRows.some((r) => String(r.NRC ?? '').trim())) {
+    throw new Error('no se encontró la columna NRC. Revisa que la primera fila tenga los encabezados.')
   }
 
   // 1. Deduplicar filas exactas.
@@ -74,6 +139,7 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
 
     if (!cursosPorNrc.has(nrc)) {
       const apellidoCrudo = String(row.APELLIDO ?? '').trim()
+      const apellidos = apellidoCrudo ? apellidoCrudo.split('/').map((s) => s.trim()).filter(Boolean) : []
       cursosPorNrc.set(nrc, {
         nrc,
         tipo: String(row.TIPO ?? '').trim(),
@@ -83,8 +149,8 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
         liga: String(row.LIGA ?? '').trim(),
         conector: String(row.CONECTOR ?? '').trim(),
         profesorNombre: String(row.NOMBRE_ ?? '').trim(),
-        profesorApellidos: apellidoCrudo ? apellidoCrudo.split('/').map((s) => s.trim()).filter(Boolean) : [],
-        profesorDisplay: [String(row.NOMBRE_ ?? '').trim(), apellidoCrudo].filter(Boolean).join(' '),
+        profesorApellidos: apellidos,
+        profesorDisplay: [String(row.NOMBRE_ ?? '').trim(), ...apellidos].filter(Boolean).join(' '),
         esInformatica: String(row.TIPO ?? '').trim().toUpperCase() === 'ICIF',
         bloques: [],
         _bloqueSet: new Set(),
@@ -94,6 +160,8 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
     const curso = cursosPorNrc.get(nrc)
     const hrInicioRaw = String(row.HR_INICIO ?? '').trim()
     const horaInicio = hrInicioRaw ? hrInicioAHHMM(hrInicioRaw) : ''
+    const hrFinRaw = String(row.HR_FIN ?? '').trim()
+    const horaFinReal = hrFinRaw ? hrInicioAHHMM(hrFinRaw) : ''
 
     for (const dia of DIAS) {
       const valor = String(row[dia.col] ?? '').trim()
@@ -106,8 +174,8 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
         diaNombre: dia.nombre,
         horaInicio,
         horaInicioMin: horaInicio ? hhmmAMinutos(horaInicio) : null,
-        horaFin: '',
-        horaFinMin: null,
+        horaFin: horaFinReal,
+        horaFinMin: horaFinReal ? hhmmAMinutos(horaFinReal) : null,
       })
     }
   }
@@ -137,6 +205,7 @@ export function parseWorkbook(arrayBuffer, opts = {}) {
   for (const curso of cursosPorNrc.values()) {
     for (const bloque of curso.bloques) {
       if (bloque.horaInicioMin === null) continue
+      if (bloque.horaFinMin !== null && bloque.horaFinMin > bloque.horaInicioMin) continue
       bloque.horaFinMin = finDeBloque(bloque.horaInicioMin)
       bloque.horaFin = minutosAHHMM(bloque.horaFinMin)
     }
